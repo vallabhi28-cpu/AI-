@@ -1,0 +1,84 @@
+import re
+
+def get_parts(literal):
+    """Splits '~likes(John, x)' into ('~', 'likes', ['John', 'x'])."""
+    neg = "~" if literal.startswith("~") else ""
+    clean = literal.lstrip("~")
+    pred, args = clean[:-1].split("(")
+    return neg, pred, [a.strip() for a in args.split(",")]
+
+def unify_and_resolve(c1, c2):
+    """Checks if two clauses can cancel a literal and returns the new clause."""
+    for l1 in c1:
+        for l2 in c2:
+            neg1, pred1, args1 = get_parts(l1)
+            neg2, pred2, args2 = get_parts(l2)
+            
+            # Match same predicate with opposite signs (~ vs no ~)
+            if pred1 == pred2 and neg1 != neg2 and len(args1) == len(args2):
+                subs = {}
+                possible = True
+                for a1, a2 in zip(args1, args2):
+                    if a1 == a2:
+                        continue
+                    elif a1.islower(): # a1 is a variable (x, y, z...)
+                        subs[a1] = a2
+                    elif a2.islower(): # a2 is a variable
+                        subs[a2] = a1
+                    else:
+                        possible = False
+                        break
+                
+                if possible:
+                    new_clause = [l for l in c1 if l != l1] + [l for l in c2 if l != l2]
+                    for var, val in subs.items():
+                        new_clause = [re.sub(rf'\b{var}\b', val, l) for l in new_clause]
+                    return list(set(new_clause))
+    return None
+
+# --- 1. TAKE USER INPUT ---
+kb = []
+n = int(input("Enter number of CNF clauses in Knowledge Base: "))
+
+print("\nEnter clauses (use '|' for OR, '~' for NOT, lowercase for variables):")
+print("Example: ~food(x) | likes(John, x)\n")
+
+for i in range(n):
+    raw_clause = input(f"Clause {i+1}: ")
+    # Split by '|' and strip extra spaces
+    clause = [lit.strip() for lit in raw_clause.split("|")]
+    kb.append(clause)
+
+query = input("\nEnter query to prove (e.g., likes(John, Peanuts)): ").strip()
+
+# Automatically negate the query and add to KB
+negated_query = query[1:] if query.startswith("~") else "~" + query
+kb.append([negated_query])
+print(f"\nAdded negated query: [{negated_query}]")
+
+# --- 2. RUN RESOLUTION ---
+print("\n--- Resolution Steps ---")
+step = 1
+proved = False
+
+while not proved:
+    new_added = False
+    for i in range(len(kb)):
+        for j in range(i + 1, len(kb)):
+            resolvent = unify_and_resolve(kb[i], kb[j])
+            if resolvent is not None:
+                if len(resolvent) == 0:
+                    print(f"Step {step}: {kb[i]} + {kb[j]}  ==>  EMPTY CLAUSE []")
+                    print(f"\nCONCLUSION: '{query}' is PROVED TRUE!")
+                    proved = True
+                    break
+                if resolvent not in kb:
+                    print(f"Step {step}: {kb[i]} + {kb[j]}  ==>  {resolvent}")
+                    kb.append(resolvent)
+                    step += 1
+                    new_added = True
+        if proved:
+            break
+    if not new_added and not proved:
+        print(f"\nCONCLUSION: '{query}' CANNOT BE PROVED.")
+        break
